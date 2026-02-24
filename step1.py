@@ -1,5 +1,8 @@
 import os
+import re
+import sys
 import time
+import numpy as np
 import requests
 import pandas as pd
 import cloudscraper
@@ -10,7 +13,8 @@ from sqlalchemy import create_engine
 
 main_url = "https://www.zaubacorp.com/"
 
-db_202= create_engine("mysql://Shraddha:%s@192.168.0.202:3306/Shraddha_test"% quote("Shraddha@2026"))
+db_202= create_engine("mysql://Shraddha:%s@192.168.0.202:3306/ZaubaCorp"% quote("Shraddha@2026"))
+engine_116 = create_engine("mysql://shraddha:%s@192.168.0.116:3306/Shraddha_test" % quote("Efcdata@2025"))
 
 headers = {
 
@@ -86,8 +90,8 @@ def main(df):
     for i,row in df.iterrows():
 
         try:
-            company_name = row['Company Name']
-            cin = row['CIN']
+            company_name = row['Company']
+            cin = row['Cin']
 
             print("processing : ",i)
 
@@ -105,9 +109,35 @@ def main(df):
             try:
                 basic_df = get_basic_info(soup)
                 basic_df['reference_id'] = cin
-                # path1 = r"C:\Users\pc\Shraddha\new_env\ZaubaCorp\company_info.csv"
-                # file_exists = os.path.exists(path1)
-                # basic_df.to_csv(path1,index=False,mode='a',header=not file_exists)
+                try:
+                    para_div = soup.find('p',id = 'about')
+                    text = para_div.get_text(strip=True)
+                    match = re.search(r"Registered address of .*? is (.*?)(?:Current status|$)", text)
+                    if match:
+                        address = match.group(1).strip()
+                        print("Extracted Address:", address)
+                except Exception as e:
+                    print(e)
+                    address = np.nan
+                basic_df['Registered_Address'] = address
+                     
+                try:
+                    previous_cins = []
+                    header = soup.find("h3", string="Previous CINs")
+                    if header:
+                        parent_div = header.find_parent("div", class_="rc")
+                        rows = parent_div.select("table tbody tr")
+
+                        for row in rows:
+                            cin = row.get_text(strip=True)
+                            previous_cins.append(cin)
+
+                    previous_cins = ', '.join(previous_cins) if isinstance(previous_cins, list) else previous_cins
+                except Exception as e:
+                    print(e)
+                    previous_cins = np.nan
+                basic_df['Previous_CINs'] = previous_cins  
+
                 flag = insert_data(basic_df,'zc_company_details')
                 print("company details ",flag)
             except Exception as e:
@@ -116,9 +146,7 @@ def main(df):
             try:
                 directors_df = get_director_info(soup)
                 directors_df['reference_id'] = cin
-                # path2 = r"C:\Users\pc\Shraddha\new_env\ZaubaCorp\director_info.csv"
-                # file_exists = os.path.exists(path2)
-                # directors_df.to_csv(path2,index=False,mode='a',header=not file_exists)
+
                 flag = insert_data(directors_df,'zc_director_details')
                 print("director details ",flag)
             except Exception as e:
@@ -130,9 +158,6 @@ def main(df):
                 charge_df = table[0]
                 charge_df['reference_id'] = cin
 
-                # path3 = r"C:\Users\pc\Shraddha\new_env\ZaubaCorp\charge_info.csv"
-                # file_exists = os.path.exists(path2)
-                # charge_df.to_csv(path3,index=False,mode='a',header=not file_exists)
                 flag = insert_data(charge_df,'zc_charges_details')
                 print("charges details ",flag)
             except Exception as e:
@@ -143,5 +168,15 @@ def main(df):
 
 if __name__== '__main__':
 
+    # start = int(sys.argv[1])
+    # end = int(sys.argv[2])
+
+    start = 0
+    end = 1452
+
+    # sql = """select distinct t.Cin,t.Company  from ftbl.tbl_masterdata t where t.Company  in (select tm.Company from ftbl.tbl_masterdata tm where LENGTH(tm.Cin)=21 group by tm.Company having count(1)>1)"""
+    # df = pd.read_sql(sql,con=engine_116)
+
     df = pd.read_excel('cin_company.xlsx')
-    main(df)
+    new_df = df.iloc[start:end]
+    main(new_df)
